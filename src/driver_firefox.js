@@ -270,7 +270,12 @@ class FirefoxHandle {
   }
 
   async evaluate(fn, arg) {
-    const args = [{ handle: this.handle }];
+    // Firefox may mint the same realm-local handle when a node is acquired
+    // again after script.disown, while still treating that handle as disowned.
+    // The node's browser-wide shared id is independent of that object-reference
+    // cache, so use it as the call receiver whenever the result was a node.
+    const receiver = this.sharedId ? { sharedId: this.sharedId } : { handle: this.handle };
+    const args = [receiver];
     if (arg !== undefined) args.push(toRemoteArgument(arg));
     const result = await this.session.send('script.callFunction', {
       functionDeclaration: asFunctionDeclaration(fn),

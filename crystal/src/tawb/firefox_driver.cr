@@ -529,7 +529,15 @@ module Tawb
       end
 
       def evaluate(fn : String, arg : JSON::Any? = nil, expression = false) : JSON::Any
-        arguments = [JSON::Any.new({"handle" => JSON::Any.new(@handle)})] of JSON::Any
+        # Firefox may mint the same realm-local handle when a node is acquired
+        # again after script.disown, while still treating it as disowned. The
+        # shared node id does not depend on that object-reference cache.
+        receiver = if shared = @shared_id
+                     JSON::Any.new({"sharedId" => JSON::Any.new(shared)})
+                   else
+                     JSON::Any.new({"handle" => JSON::Any.new(@handle)})
+                   end
+        arguments = [receiver] of JSON::Any
         arguments.push(FirefoxDriver.to_remote_argument(arg)) if arg
         result = @session.command("script.callFunction", {
           "functionDeclaration" => JSON::Any.new(FirefoxDriver.as_function_declaration(fn, expression)),

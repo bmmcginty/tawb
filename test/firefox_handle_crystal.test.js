@@ -180,8 +180,8 @@ for (const implementation of firefoxHandleImplementations({
             // approach point three pixels above the element's holder. The
             // fifth held element is covered, exercising activation's warning
             // and default-action fallback.
-            const held = message.params.arguments[0]?.handle;
-            value = held === 'h-6'
+            const held = message.params.arguments[0]?.sharedId;
+            value = held === 's-6'
               ? { type: 'object', value: [
                   ['ok', { type: 'boolean', value: false }],
                   ['reason', { type: 'string', value: 'is covered' }],
@@ -197,8 +197,8 @@ for (const implementation of firefoxHandleImplementations({
           } else if (declaration.includes('node.click()')) {
             value = { type: 'boolean', value: true };
           } else if (declaration.includes('autofill')) {
-            const held = message.params.arguments[0]?.handle;
-            value = { type: 'boolean', value: held === 'h-5' || held === 'h-6' };
+            const held = message.params.arguments[0]?.sharedId;
+            value = { type: 'boolean', value: held === 's-5' || held === 's-6' };
           } else if (declaration.includes('window.innerWidth')) {
             value = { type: 'object', value: [
               ['w', { type: 'number', value: 640 }],
@@ -259,12 +259,12 @@ for (const implementation of firefoxHandleImplementations({
       type: 'object', value: [['name', { type: 'string', value: 'main' }]],
     }]);
 
-    assert.deepEqual(calls[4].params.arguments, [{ handle: 'h-1' }]);
+    assert.deepEqual(calls[4].params.arguments, [{ sharedId: 's-1' }]);
     assert.deepEqual(calls[5].params.arguments,
-      [{ handle: 'h-1' }, { type: 'number', value: 7 }]);
+      [{ sharedId: 's-1' }, { type: 'number', value: 7 }]);
     assert.deepEqual(calls[6].params.arguments,
-      [{ handle: 'h-1' }, { type: 'boolean', value: true }]);
-    assert.deepEqual(calls[8].params.arguments, [{ handle: 'h-2' }],
+      [{ sharedId: 's-1' }, { type: 'boolean', value: true }]);
+    assert.deepEqual(calls[8].params.arguments, [{ sharedId: 's-2' }],
       'the second held element replaced the first');
 
     const counted = calls[9];
@@ -422,8 +422,8 @@ for (const implementation of firefoxHandleImplementations({
         && message.params.functionDeclaration.includes('sliderGeometry'));
     assert.ok(geometryCall, 'the track is measured in the page');
     assert.deepEqual(geometryCall.params.arguments,
-      [{ handle: 'h-3' }, { type: 'null' }],
-      'the element rides by its handle, the requested orientation by its value');
+      [{ sharedId: 's-3' }, { type: 'null' }],
+      'the element rides by its shared node id, the requested orientation by its value');
 
     // The keyboard: real key events, one keystroke per code point, the
     // modifier held down across the key it qualifies and released in
@@ -550,7 +550,7 @@ test('both runtimes invoke action assets with the same target and arguments', as
       assert.ok(call, `${label} did not invoke ${source.slice(0, 40)}`);
       return bidiCallFunctionTrace(call);
     };
-    const receiver = [{ handle: 'asset-handle' }];
+    const receiver = [{ sharedId: 'asset-shared' }];
     for (const source of [clickThrough, prepareRealClick, submitsAutofilled]) {
       const trace = traceFor(source.toString());
       assert.deepEqual({ target: trace.target, arguments: trace.arguments }, {
@@ -626,7 +626,7 @@ test('both runtimes keep focus-tracker assets on one frame and token', async () 
       assert.deepEqual(trace.target, { context: 'focus-frame' }, label);
     }
     assert.deepEqual(arms.map(({ trace }) => trace.arguments[0]), [
-      { handle: 'focus-handle-1' }, { handle: 'focus-handle-1' },
+      { sharedId: 'focus-shared-1' }, { sharedId: 'focus-shared-1' },
     ], label);
     const firstToken = arms[0].trace.arguments[1];
     const secondToken = arms[1].trace.arguments[1];
@@ -710,13 +710,55 @@ test('both runtimes read field and slider state from the held control', async ()
     assert.equal(sliders.length, 2, `${label} slider-state count`);
     for (const trace of [...field, ...sliders]) {
       assert.deepEqual({ target: trace.target, arguments: trace.arguments }, {
-        target: { context: 'state-frame' }, arguments: [{ handle: 'state-handle' }],
+        target: { context: 'state-frame' }, arguments: [{ sharedId: 'state-shared' }],
       }, label);
     }
     const disposed = received.find(({ method }) => method === 'script.disown');
     assert.deepEqual(disposed.params, {
       handles: ['state-handle'], target: { context: 'state-frame' },
     }, label);
+  }
+});
+
+test('both runtimes evaluate a node by shared id after its handle is reacquired', async () => {
+  const implementations = firefoxHandleImplementations({
+    bidi, FirefoxFrame, FirefoxPage, FirefoxKeyboard, pierceAndRun,
+    clickThrough, prepareRealClick, submitsAutofilled,
+  });
+  for (const implementation of implementations) {
+    const received = [];
+    const observations = await withEndpoint((message, peer) => {
+      received.push(message);
+      let result = {};
+      if (message.method === 'session.new') result = { sessionId: 'session-1' };
+      if (message.method === 'script.callFunction') {
+        result = message.params.resultOwnership === 'root'
+          ? { type: 'success', result: {
+              type: 'node', handle: 'reused-handle', sharedId: 'stable-node',
+            } }
+          : { type: 'success', result: { type: 'string', value: 'ready' } };
+      }
+      peer.send(JSON.stringify({ id: message.id, type: 'success', result }));
+    }, (url) => implementation.handleScenario(url, [
+      { op: 'frame', context: 'search-frame', url: 'https://search.test/' },
+      { op: 'evaluate_handle', fn: '() => document.querySelector("input")' },
+      { op: 'handle_dispose' },
+      { op: 'evaluate_handle', fn: '() => document.querySelector("input")' },
+      { op: 'handle_evaluate', fn: '(field) => field.value' },
+    ]));
+    const label = implementation.name;
+    assert.deepEqual(observations, [
+      null,
+      { handle: 'reused-handle', sharedId: 'stable-node' },
+      null,
+      { handle: 'reused-handle', sharedId: 'stable-node' },
+      'ready',
+    ], label);
+
+    const evaluated = received.filter(({ method, params }) => method === 'script.callFunction'
+      && params.resultOwnership === 'none').at(-1);
+    assert.deepEqual(evaluated.params.arguments, [{ sharedId: 'stable-node' }],
+      `${label} reused Firefox's disowned object handle instead of the node id`);
   }
 });
 
@@ -780,11 +822,11 @@ test('both runtimes describe and relocate a held element in its frame', async ()
     assert.equal(described.length, 1, `${label} describe count`);
     assert.equal(located.length, 1, `${label} locate count`);
     assert.deepEqual({ target: described[0].target, arguments: described[0].arguments }, {
-      target: { context: 'place-frame' }, arguments: [{ handle: 'place-handle' }],
+      target: { context: 'place-frame' }, arguments: [{ sharedId: 'place-shared' }],
     }, label);
     assert.deepEqual({ target: located[0].target, arguments: located[0].arguments }, {
       target: { context: 'place-frame' },
-      arguments: [{ handle: 'place-handle' }, { type: 'string', value: 'tweb.page' }],
+      arguments: [{ sharedId: 'place-shared' }, { type: 'string', value: 'tweb.page' }],
     }, label);
     const disposed = received.find(({ method }) => method === 'script.disown');
     assert.deepEqual(disposed.params, {
