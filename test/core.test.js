@@ -24,6 +24,26 @@ function coreWith(texts, cursorBlock = 0) {
 
 const PAGE = ['head', 'a', 'b', 'CLOCK 10:00:00', 'c', 'd', 'tail'];
 
+test('filtered reader blocks belong to their tab until exit or navigation', async () => {
+  let firstUrl = 'https://example.test/one';
+  const first = { url: () => firstUrl };
+  const second = { url: () => 'https://example.test/two' };
+  const core = new Core({ driver: {}, page: first, source: 'ax', sources: ['ax'] });
+  const filtered = [{ text: '# Article', item: { role: 'heading', synthetic: true } }];
+
+  core.installReaderView(first, filtered);
+  assert.equal(core.source, 'reader');
+  core.page = second;
+  assert.equal(core.source, 'ax');
+  core.page = first;
+  assert.equal(core.source, 'reader', 'switching back restores the tab-local reader view');
+  assert.equal(await core.rescan({ page: first }), filtered);
+
+  firstUrl = 'https://example.test/navigated';
+  assert.equal(core.readerView(first), null);
+  assert.equal(core.source, 'ax');
+});
+
 test('keeping the reader in place', async (t) => {
   await t.test('nothing changed leaves them exactly where they were', () => {
     const core = coreWith(PAGE, 3);

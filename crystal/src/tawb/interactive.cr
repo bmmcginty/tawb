@@ -2,6 +2,7 @@ require "json"
 require "uri"
 require "./core"
 require "./fields"
+require "./html_pipe"
 require "./input"
 require "./library"
 require "./library_chromium"
@@ -56,6 +57,12 @@ module Tawb
                       "document.documentElement.dataset.isError === 'true')").as_bool? || false
       rescue
         true
+      end
+      def live_html : String
+        @raw.evaluate(HtmlPipe::SERIALIZE_LIVE_HTML).as_s
+      end
+      def filtered_html_blocks(html : String, url : String) : Array(JSON::Any)
+        HtmlPipe.blocks(@raw, html, url)
       end
       def history_identity : String
         key = @raw.evaluate("() => globalThis.navigation?.currentEntry?.key || null").as_s?
@@ -131,6 +138,9 @@ module Tawb
         @native_watch.try(&.expect_external_file_chooser) || false
       end
       def rescan : Nil; sync_live_to_core; @core.rescan; sync_live_from_core; end
+      def reader_view? : Bool; @core.reader_view?; end
+      def install_reader_view(blocks : Array(JSON::Any)) : Nil; @core.install_reader_view(blocks); end
+      def clear_reader_view : Bool; @core.clear_reader_view; end
       def snapshot_cost_ms : Int64; @core.snapshot_cost_ms; end
       def live : JSON::Any?; JSON::Any.new(@live); end
       def set_live_snapshot_cost(ms : Int64) : Nil

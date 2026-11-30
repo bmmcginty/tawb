@@ -37,6 +37,7 @@ module Tawb
       "render"  => "PAGE",
       "inspect" => "INSPECT",
       "source"  => "SOURCE",
+      "reader"  => "READER",
     }
     LINK_ROLES = Set{"link"}
 
@@ -181,6 +182,13 @@ module Tawb
       # reported that it could not. A page that cannot be asked answers true,
       # because waiting on a question it will never answer helps nobody.
       abstract def reader_view_ready : Bool
+      # HTML filtering reads the live document and parses returned markup in a
+      # detached DOM. Browser-backed pages implement these; scripted pages may
+      # raise unless a reader command is under test.
+      def live_html : String; raise IO::Error.new("live HTML is unavailable"); end
+      def filtered_html_blocks(html : String, url : String) : Array(JSON::Any)
+        raise IO::Error.new("filtered HTML is unavailable")
+      end
       abstract def history_identity : String
       abstract def history_go(direction : Int32) : Bool
     end
@@ -313,6 +321,11 @@ module Tawb
       # nothing to prepare.
       def expect_external_file_chooser : Bool; false; end
       abstract def rescan : Nil
+      def reader_view? : Bool; false; end
+      def install_reader_view(blocks : Array(JSON::Any)) : Nil
+        raise IO::Error.new("Reader view is unavailable")
+      end
+      def clear_reader_view : Bool; false; end
       abstract def anchor : JSON::Any
       abstract def restore(saved : JSON::Any) : Int32
       abstract def reanchor(saved : JSON::Any) : JSON::Any
@@ -942,6 +955,8 @@ module Tawb
       property credentials : CredentialEnv?
       property browser_library : LibraryEnv?
       property history_places : Hash(String, JSON::Any)
+      property reader_places : Hash(UInt64, JSON::Any)
+      property reader_command : String?
       # Where each tab was left, keyed by the tab wrapper's identity. A tab
       # switch is not a history move: the reader returns to the line they
       # were on in that tab even when it is a different address.
@@ -1044,6 +1059,8 @@ module Tawb
         @credentials = nil
         @browser_library = nil
         @history_places = {} of String => JSON::Any
+        @reader_places = {} of UInt64 => JSON::Any
+        @reader_command = nil
         @tab_places = {} of UInt64 => JSON::Any
         @keys = nil
         @typing = nil

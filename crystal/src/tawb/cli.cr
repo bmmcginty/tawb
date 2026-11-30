@@ -48,6 +48,7 @@ module Tawb
       --short-links                 shorten same-site links to their path
       --close-initial-tab-on-exit   close the tab this session opened on exit
       --search <url>                search template with %s (TAWB_SEARCH)
+      --reader-command <command>    HTML filter for Reader view (TAWB_READER_COMMAND)
 
     Lynx front end:
       --lynx-executable <path>      the Lynx to read key bindings from (TAWB_LYNX)
@@ -315,6 +316,7 @@ module Tawb
         state.escape_unicode = options["escapeUnicode"].as_bool
         state.unicode = options["unicodeMode"].as_s
         state.search = options["search"].as_s
+        state.reader_command = options["readerCommand"].as_s?
         # The views the backslash cycle offers: what the native extraction
         # can actually build, which today is AX alone.
         state.sources = Core::EXTRACTABLE_SOURCES.dup

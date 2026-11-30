@@ -830,17 +830,22 @@ way to scroll a visual feed upward again when scrolling down hid its controls.
 For example, Instagram Reels uses `Space` for play/pause and `m` for
 mute/unmute.
 
-### Firefox Reader view
+### Filtered Reader view
 
-`Alt+R` opens the current page in Firefox's Reader view by navigating to
-`about:reader?url=<encoded address>`. Firefox downloads and parses the article
-itself, so the reader waits for the page's own finished marker — `loaded` on
-the body, or `isError` on the document — before taking the first snapshot;
-otherwise the buffer would open on the toolbar and the word “Loading…”. The
-same key reads the source address back out of the `url` parameter and returns
-there, which is why the round trip lives in `address.js` and `address.cr`
-rather than in either key handler. Chromium and Chrome draw no reader mode, so
-the command reports that and does not navigate.
+`Alt+R` serializes the current document's doctype and `outerHTML`, writes it to
+the command configured by `--reader-command`, and expects HTML on stdout. The
+rdrview invocation is `rdrview -H -u {url}`: stdin remains the browser's live,
+authenticated DOM, and `-u` only supplies the base used to resolve relative
+links. The command string is split with the settings parser and passed directly
+to the process API; no shell interprets either the command or page metadata.
+
+Returned markup is parsed with `DOMParser` and never attached to the live
+document. Scripts and event handlers therefore remain inert. The detached walk
+produces PAGE-shaped blocks, with synthetic links navigating directly to their
+resolved addresses. Other controls are text because they have no live element
+to operate. `Core` caches these blocks by tab: switching tabs preserves the
+filtered view, while Alt+R, navigation, or activation removes it. A rescan runs
+the filter again against the current DOM.
 
 ### Everything else
 
@@ -866,7 +871,7 @@ the command reports that and does not navigate.
 | `c` / `C`| Jump to the next / previous area that changed                    |
 | `r`      | Rescan the current view without reloading the page                |
 | `F5`     | Reload the page in the browser                                   |
-| `Alt+R`  | Open Firefox's Reader view, or leave it                          |
+| `Alt+R`  | Filter through the configured text reader, or leave it           |
 | `L`      | Turn live updating on or off                                     |
 | `=`      | Say where you are (line, column, what kind of thing it is)       |
 | `q`      | Quit                                                             |

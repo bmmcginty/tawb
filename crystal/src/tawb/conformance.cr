@@ -23,6 +23,7 @@ require "./firefox_agent"
 require "./firefox_driver"
 require "./firefox_launch"
 require "./input"
+require "./html_pipe"
 require "./interfaces"
 require "./keyboard"
 require "./keys"
@@ -417,6 +418,19 @@ module Tawb
         source ? JSON::Any.new(source) : JSON::Any.new(nil)
       when "aria.render_line"
         JSON::Any.new(Aria.render_line(payload.as_h["item"]))
+      when "html_pipe.command"
+        object = payload.as_h
+        value = HtmlPipe.command(object["command"].as_s,
+          object["url"]?.try(&.as_s?) || "", object["title"]?.try(&.as_s?) || "")
+        JSON::Any.new({"command" => JSON::Any.new(value.executable),
+                       "args" => JSON::Any.new(value.arguments.map { |arg| JSON::Any.new(arg) })})
+      when "html_pipe.run"
+        object = payload.as_h
+        env = object["env"]?.try(&.as_h?).try do |values|
+          values.to_h { |key, value| {key, value.as_s} }
+        end || ENV.to_h
+        JSON::Any.new(HtmlPipe.run(object["command"].as_s, object["html"].as_s,
+          object["url"]?.try(&.as_s?) || "", object["title"]?.try(&.as_s?) || "", env))
       when "auth.normalise"
         Auth.normalise_challenge(payload.as_h["challenge"]? || JSON::Any.new({} of String => JSON::Any))
       when "auth.challenge_key"

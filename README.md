@@ -177,7 +177,7 @@ if you would rather not hear an address on every link. Start with these keys:
 | `\` | Switch to another page view |
 | `r` | Rescan TAWB's view without reloading the page |
 | `F5` | Reload the page in the browser |
-| `Alt+R` | Open Firefox's Reader view, or leave it |
+| `Alt+R` | Filter the page through the configured text reader, or leave it |
 | `Alt+?` | Open keyboard help and change bindings |
 | `:` | Run any keyboard-wizard action by name |
 | `Alt+K` / `Ctrl+\\` | Toggle webpage keyboard mode |
@@ -205,11 +205,27 @@ control with a trusted pointer click automatically. It does the same for
 controls inside a media player's application widget, because playback requires
 user activation and a player ignores an untrusted click.
 
-Press `Alt+R` to open the page in Firefox's Reader view. It asks Firefox to
-extract the article and show it without the site's navigation, sidebars, and
-other clutter; pressing `Alt+R` again returns to the original address. This is
-a Firefox feature. Chromium and Chrome have no reader mode, so the command
-reports that and leaves the page alone.
+Press `Alt+R` to send the live page HTML through the configured text-reader
+command and read the HTML it returns. The browser page remains loaded beneath
+the filtered view, so pressing `Alt+R` again returns without reloading it.
+Reader views belong to their tabs and survive switching between tabs; following
+a link or otherwise navigating leaves the filtered view. Scripts in returned
+HTML are never run.
+
+For rdrview, put this in `$XDG_CONFIG_HOME/tawb/settings` (normally
+`~/.config/tawb/settings`):
+
+```text
+--reader-command 'rdrview -H -u {url}'
+```
+
+TAWB sends the current, JavaScript-rendered DOM on standard input. `-H` makes
+rdrview return HTML, while `-u {url}` supplies the base address without asking
+rdrview to download the page again. The command is split into arguments and
+executed directly, not through a shell. `{url}` and `{title}` are replaced in
+individual arguments, and the same values are available as `TAWB_PAGE_URL` and
+`TAWB_PAGE_TITLE`. Set `TAWB_READER_COMMAND` instead if preferred. With no
+reader command, `Alt+R` reports how to configure one.
 
 Press `Alt+M` to put the pointer on the line under the cursor without pressing
 anything, the way a sighted user rests a mouse on a menu to see what is in it.
@@ -588,7 +604,10 @@ leaves it running so later sessions can rejoin it quickly:
 
 Command-line options are applied after these defaults and therefore take
 precedence. Use `--no-keep-browser` for a single run that should close a browser
-even when the settings file contains `--keep-browser`.
+even when the settings file contains `--keep-browser`. Executable settings such
+as `--reader-command` use the same quoting rules but do not expand `~`, shell
+variables, globs, or command substitutions; use a command on `PATH` or an
+absolute path.
 
 ### Keep or select a profile
 

@@ -11,6 +11,7 @@ const { sliderTrack } = require('../src/driver_chromium');
 const chromiumLibrary = require('../src/library_chromium');
 const { extractVisible } = require('../src/render_html');
 const { extractSource } = require('../src/source_html');
+const { extractFilteredHtml, serializeLiveHtml } = require('../src/html_pipe');
 const { OBSERVER_SCRIPT, DRAIN_SCRIPT, PULSE_SCRIPT } = require('../src/live');
 const { CLEAR_SCRIPT, PIERCE_PARENT_SCRIPT, libraryParentScript } = require('../src/firefox');
 const { describeElement, locateElement } = require('../src/place');
@@ -95,6 +96,12 @@ const assets = {
   },
   'extract_source.js': {
     source: 'src/source_html.js extractSource', value: extractSource.toString(),
+  },
+  'extract_filtered_html.js': {
+    source: 'src/html_pipe.js extractFilteredHtml', value: extractFilteredHtml.toString(),
+  },
+  'serialize_live_html.js': {
+    source: 'src/html_pipe.js serializeLiveHtml', value: serializeLiveHtml.toString(),
   },
   'edb_extract.js': {
     source: 'src/edb_page.js extractForEdbrowse', value: extractForEdbrowse.toString(),

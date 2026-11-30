@@ -68,7 +68,9 @@ const { orderBlocks } = require('./layout_order');
 // The views of a page, cycled by backslash. AX and INSPECT share the driver's
 // accessibility extraction; PAGE and SOURCE are DOM-derived.
 const ALL_SOURCES = ['ax', 'render', 'inspect', 'source'];
-const SOURCE_LABELS = { ax: 'AX', render: 'PAGE', inspect: 'INSPECT', source: 'SOURCE' };
+const SOURCE_LABELS = {
+  ax: 'AX', render: 'PAGE', inspect: 'INSPECT', source: 'SOURCE', reader: 'READER',
+};
 // SOURCE keeps its own page-side node array and is activated through it,
 // rather than by matching role and name. INSPECT carries AX's own references.
 const DOM_SOURCES = new Set(['source']);
@@ -516,7 +518,10 @@ class Core {
     this.page = page;
     this.browserPort = browserPort;
     this.sources = sources;
-    this.source = source;
+    this._source = source;
+    // Filtered documents are tab-local overlays. The browser page remains
+    // untouched, so leaving and returning to a tab restores its reader view.
+    this.readerViews = new WeakMap();
     // Whether the extraction records the inline-flow and table-cell placement
     // the Lynx display lays a page out with. Nothing else reads it, so a
     // reader who has not asked for Lynx does not pay for it. See blocksForFrame.
@@ -568,6 +573,41 @@ class Core {
     // What the page looked like the last time asking it for more produced
     // nothing. See noMoreToLoad().
     this.exhausted = null;
+  }
+
+  get source() {
+    return this.readerView() ? 'reader' : this._source;
+  }
+
+  set source(value) {
+    if (value !== 'reader') this._source = value;
+  }
+
+  readerView(page = this.page) {
+    if (!page) return null;
+    const view = this.readerViews.get(page) || null;
+    if (!view) return null;
+    let url;
+    try { url = page.url(); } catch { return null; }
+    if (url !== view.url) return null;
+    return view;
+  }
+
+  installReaderView(page, blocks) {
+    const view = { url: page.url(), blocks };
+    this.readerViews.set(page, view);
+    this.blocks = blocks;
+    this.generation += 1;
+    this.renderedUrl = view.url;
+    this.snapshotCostMs = 0;
+    this.changes = [];
+    this.changeIndex = -1;
+    return blocks;
+  }
+
+  clearReaderView(page = this.page) {
+    if (!page) return false;
+    return this.readerViews.delete(page);
   }
 
   // Whether asking this page for more has already been tried and answered no.
@@ -702,8 +742,18 @@ class Core {
   // tabs re-reads the tab being moved to before it becomes the current one.
   async rescan({ page = this.page } = {}) {
     const started = Date.now();
+    const reader = this.readerView(page);
+    if (reader) {
+      this.blocks = reader.blocks;
+      this.generation += 1;
+      this.renderedUrl = reader.url;
+      this.snapshotCostMs = Date.now() - started;
+      return this.blocks;
+    }
+    // A background tab may have navigated before its event was observed.
+    this.readerViews.delete(page);
     const visited = [];
-    this.blocks = await snapshotBlocks(page, this.source, {
+    this.blocks = await snapshotBlocks(page, this._source, {
       display: this.display,
       visited, driver: this.driver, layout: this.layout, layoutOrder: this.layoutOrder,
     });
@@ -722,7 +772,7 @@ class Core {
   }
 
   setView(source) {
-    this.source = source;
+    this._source = source;
     // A different view numbers its blocks differently, so what was known
     // about which of them tick means nothing here.
     this.tickers.clear();
@@ -1318,6 +1368,7 @@ class Core {
   // resolved through it; the accessibility tree is resolved by the driver,
   // in the frame the item came from.
   async handleFor(item, page = this.page) {
+    if (item && item.synthetic) throw new Error('filtered HTML has no live page element');
     if (DOM_SOURCES.has(this.source)) return domElementHandle(page, item);
     if (this.source === 'render') return renderElementHandle(page, item);
     const scope = item.frame || page;
@@ -1472,6 +1523,14 @@ class Core {
   }
 
   async activate(item, page = this.page) {
+    if (item.synthetic) {
+      this.clearReaderView(page);
+      if (item.role !== 'link' || !item.href) {
+        return { how: 'reader', status: 'Left Reader view; this item has no page action.' };
+      }
+      await page.goto(item.href, { waitUntil: 'domcontentloaded' });
+      return { how: 'reader-link', status: `Opened: ${item.name}` };
+    }
     if (item.pressFrame) return this.pressFrame(item);
     if (item.nativeControl && typeof this.driver.activateNativeControl === 'function') {
       const scope = item.frame || page;
@@ -1738,6 +1797,7 @@ class Core {
   // script — in which case the URL never changes and there is nothing else
   // to go on.
   async fragmentOf(item, page = this.page) {
+    if (item && item.synthetic) return null;
     let href = null;
     if (DOM_SOURCES.has(this.source)) {
       href = item.attrs && item.attrs.href;
@@ -1795,6 +1855,7 @@ class Core {
   // document.activeElement at some unrelated time, ties a destination to
   // this particular action.
   async watchActivationFocus(item, page = this.page) {
+    if (item && item.synthetic) return null;
     const scope = item.frame || page;
     let handle = null;
     try {

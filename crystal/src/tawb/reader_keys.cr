@@ -7,6 +7,7 @@ require "./edit"
 require "./quicknav"
 require "./lynx_actions"
 require "./key_wizard"
+require "./html_pipe"
 require "./keys"
 require "./input"
 require "./interfaces"
@@ -4501,61 +4502,66 @@ module Tawb
       end
     end
 
-    # Firefox's Reader View is a page of its own, loaded through
-    # about:reader. The page spends a moment downloading and parsing the
-    # article after the navigation commits, so its body marks the finished
-    # state: "loaded" on the body for an article, and an isError flag on the
-    # document for a page Firefox could not read. Waiting for that is what
-    # keeps the first buffer from being a toolbar over the word "Loading…".
-    # Chromium has no reader mode at all, so there is nothing to wait for
-    # there and nothing to navigate to.
-    READER_READY_TIMEOUT = 10.seconds
-    READER_READY_STEP    = 100.milliseconds
-
-    private def self.wait_for_reader_view(page : Reader::PageEnv) : Nil
-      deadline = Time.instant + READER_READY_TIMEOUT
-      until page.reader_view_ready
-        break if Time.instant >= deadline
-        sleep READER_READY_STEP
-      end
-    end
-
+    # Run the configured HTML filter over the live document. Its output is
+    # parsed as an inert detached document by the browser and retained per tab;
+    # no returned script is loaded and switching tabs does not discard it.
     private def self.toggle_reader_mode(output : Screen::Output, state : Reader::State,
-                                        page : Reader::PageEnv) : Nil
-      unless state.core.driver_name == "firefox"
-        Reader.set_status(output, state, page.url,
-          "Reader view is a Firefox feature; this browser has no reader mode.")
+                                        page : Reader::PageEnv,
+                                        refresh_reader : Bool = false) : Nil
+      active = state.core.reader_view?
+      if active && !refresh_reader
+        state.core.clear_reader_view
+        saved = state.reader_places[page.object_id]?
+        Reader.refresh(state, page, true)
+        if saved
+          place = saved.as_h
+          state.cursor = Math.min((place["cursor"]?.try(&.as_i64?) || 0).to_i32,
+            Math.max(state.lines.size - 1, 0))
+          state.col = (place["col"]?.try(&.as_i64?) || 0).to_i32
+          state.scroll = (place["scroll"]?.try(&.as_i64?) || 0).to_i32
+          Reader.clamp_col(state)
+          Reader.clamp_scroll(state)
+        end
+        Reader.render(output, state, page.url, true)
+        Reader.set_status(output, state, page.url, "Reader view closed.")
         return
       end
 
-      current = page.url
-      source = Address.reader_source_url(current)
-      # about:reader is Firefox's own page. Without a source address in it
-      # there is no article to name and nowhere to return to, so leaving it
-      # alone is the only safe answer.
-      if source.nil? && current.starts_with?("about:reader?")
+      command = state.reader_command
+      unless command && !command.empty?
         Reader.set_status(output, state, page.url,
-          "This Reader View page does not name the page it came from.")
+          "No Reader command is configured; set --reader-command.")
         return
       end
 
-      target = source || Address.reader_mode_url(current)
-      anchor = state.core.anchor
-      screen = Reader.screen_before(state)
       Reader.set_status(output, state, page.url,
-        source ? "Leaving Reader View…" : "Opening Reader View…")
-
+        refresh_reader ? "Refreshing Reader view…" : "Opening Reader view…")
       begin
-        page.goto(target)
-        wait_for_reader_view(page) unless source
-        Reader.refresh(state, page, false, anchor)
-        Reader.repaint_list(output, state, page.url, screen)
-        Reader.set_status(output, state, page.url,
-          source ? "Reader view closed." : "Reader view.")
+        url = page.url
+        title = page.title
+        returned = HtmlPipe.run(command, page.live_html, url, title)
+        blocks = page.filtered_html_blocks(returned, url)
+        raise IO::Error.new("Reader command returned HTML with no readable content") if blocks.empty?
+        unless active
+          state.reader_places[page.object_id] = JSON::Any.new({
+            "cursor" => JSON::Any.new(state.cursor.to_i64),
+            "col" => JSON::Any.new(state.col.to_i64),
+            "scroll" => JSON::Any.new(state.scroll.to_i64),
+          })
+        end
+        state.core.install_reader_view(blocks)
+        state.title = title
+        state.cursor = 0
+        state.col = 0
+        state.scroll = 0
+        Reader.relayout(state)
+        Reader.place_fresh_document_cursor(state)
+        Reader.render(output, state, page.url, true)
+        Reader.set_status(output, state, page.url, "Reader view.")
       rescue err
         reason = (err.message || err.to_s).lines.first? || err.to_s
         Reader.set_status(output, state, page.url,
-          "Could not #{source ? "leave" : "open"} Reader View: #{reason}.")
+          "Could not open Reader view: #{reason}.")
       end
     end
 
@@ -5041,6 +5047,10 @@ module Tawb
       end
 
       if action == "refresh"
+        if state.core.reader_view?
+          toggle_reader_mode(output, state, page, true)
+          return nil
+        end
         previous = state.core.blocks.map do |block|
           block.as_h["text"]?.try(&.as_s?) || ""
         end

@@ -357,6 +357,31 @@
       }
     },
     {
+      "asset": "extract_filtered_html.js",
+      "javascript": {
+        "callers": [
+          "src/html_pipe.js"
+        ],
+        "symbol": "extractFilteredHtml",
+        "target": "current top-level page",
+        "arguments": "{html,url}",
+        "retry": "one evaluation",
+        "ownership": "by-value result",
+        "cleanup": "none; parsed markup remains detached"
+      },
+      "crystal": {
+        "callers": [
+          "crystal/src/tawb/html_pipe.cr"
+        ],
+        "symbol": "EXTRACT_FILTERED_HTML",
+        "target": "current top-level page",
+        "arguments": "{html,url}",
+        "retry": "one evaluation",
+        "ownership": "by-value result",
+        "cleanup": "none; parsed markup remains detached"
+      }
+    },
+    {
       "asset": "extract_source.js",
       "javascript": {
         "callers": [
@@ -784,6 +809,31 @@
         "retry": "once per load-more probe",
         "ownership": "stores prior scroll state in page",
         "cleanup": "RESTORE_SCROLL"
+      }
+    },
+    {
+      "asset": "serialize_live_html.js",
+      "javascript": {
+        "callers": [
+          "src/html_pipe.js"
+        ],
+        "symbol": "serializeLiveHtml",
+        "target": "current top-level page",
+        "arguments": "none",
+        "retry": "one evaluation",
+        "ownership": "by-value result",
+        "cleanup": "none; parsed markup remains detached"
+      },
+      "crystal": {
+        "callers": [
+          "crystal/src/tawb/html_pipe.cr"
+        ],
+        "symbol": "SERIALIZE_LIVE_HTML",
+        "target": "current top-level page",
+        "arguments": "none",
+        "retry": "one evaluation",
+        "ownership": "by-value result",
+        "cleanup": "none; parsed markup remains detached"
       }
     },
     {

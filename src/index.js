@@ -50,7 +50,10 @@ const {
   createListState, entriesOf, selectedIndex, select, setFilter, move: moveList, cursorLocation, listMovement, listAction,
   beginFilter, filterKey, filterHint, printable: filterCharacter,
 } = require('./list_screen');
-const { resolveAddress, readerModeUrl, readerSourceUrl, DEFAULT_SEARCH } = require('./address');
+const { resolveAddress, DEFAULT_SEARCH } = require('./address');
+const {
+  filteredBlocks, runHtmlPipe, serializeLiveHtml,
+} = require('./html_pipe');
 const { readSettings } = require('./settings');
 const {
   BROWSER_OPTIONS, EDB_OPTIONS, HELP_OPTION, frontEndName, parseCommandLine,
@@ -126,6 +129,7 @@ const OPTION_SPEC = {
   unicode: { type: 'string' },
   'alt-screen': { type: 'boolean' },
   'close-initial-tab-on-exit': { type: 'boolean' },
+  'reader-command': { type: 'string' },
 };
 
 const UNICODE_MODES = new Set(['ascii', 'full']);
@@ -165,6 +169,7 @@ function parseArgs(argv, env = process.env) {
     unicodeMode: unicodeMode(values.unicode || 'ascii'),
     altScreen: values['alt-screen'] ?? true,
     closeInitialTabOnExit: values['close-initial-tab-on-exit'] ?? false,
+    readerCommand: values['reader-command'] || env.TAWB_READER_COMMAND || null,
     help: values.help ?? false,
   };
 }
@@ -781,76 +786,57 @@ async function reloadPage(state, page, { ignoreCache = false } = {}) {
   }
 }
 
-// Firefox's Reader View is a page of its own, loaded through about:reader.
-// The page spends a moment downloading and parsing the article after the
-// navigation commits, so its body marks the finished state: "loaded" on the
-// body for an article, and an isError flag on the document for a page Firefox
-// could not read. Waiting for that is what keeps the first buffer from being
-// a toolbar over the word "Loading…". Chromium has no reader mode at all, so
-// there is nothing to wait for there and nothing to navigate to.
-const READER_READY_TIMEOUT_MS = 10000;
-const READER_READY_STEP_MS = 100;
-
-async function readerViewReady(page) {
-  try {
-    return await page.evaluate(() => {
-      const body = document.body;
-      const root = document.documentElement;
-      return Boolean(body && body.classList.contains('loaded'))
-        || Boolean(root && root.dataset && root.dataset.isError === 'true');
-    });
-  } catch {
-    // A page that cannot be asked is not one worth waiting on. The refresh
-    // that follows reads whatever document is there and reports its own
-    // fault if there is one.
-    return true;
-  }
-}
-
-async function waitForReaderView(page) {
-  const deadline = Date.now() + READER_READY_TIMEOUT_MS;
-  for (;;) {
-    if (await readerViewReady(page)) return true;
-    if (Date.now() >= deadline) return false;
-    await new Promise((resolve) => setTimeout(resolve, READER_READY_STEP_MS));
-  }
-}
-
-async function toggleReaderMode(state, page) {
-  if (state.core.driver.name !== 'firefox') {
-    setStatus(state, 'Reader view is a Firefox feature; this browser has no reader mode.');
+// Reader mode is an inert, tab-local view over HTML returned by an external
+// filter. The browser document is never replaced: authenticated and dynamic
+// state stays alive underneath, and scripts retained by a cleaner never run.
+async function toggleReaderMode(state, page, { refreshReader = false } = {}) {
+  const active = state.core.readerView ? state.core.readerView(page) : null;
+  if (active && !refreshReader) {
+    state.core.clearReaderView(page);
+    const saved = state.readerPlaces && state.readerPlaces.get(page);
+    await refresh(state, page, { resetCursor: true });
+    if (saved) {
+      state.cursor = Math.min(saved.cursor, Math.max(state.lines.length - 1, 0));
+      state.col = saved.col;
+      state.scroll = saved.scroll;
+      clampCol(state);
+      clampScroll(state);
+    }
+    render(state, page, { force: true });
+    setStatus(state, 'Reader view closed.');
     return;
   }
 
-  const current = page.url();
-  const source = readerSourceUrl(current);
-  // about:reader is Firefox's own page. Without a source address in it there
-  // is no article to name and nowhere to return to, so leaving it alone is
-  // the only safe answer.
-  if (!source && /^about:reader\?/i.test(current)) {
-    setStatus(state, 'This Reader View page does not name the page it came from.');
+  if (!state.readerCommand) {
+    setStatus(state, 'No Reader command is configured; set --reader-command.');
     return;
   }
 
-  const target = source || readerModeUrl(current);
-  const anchor = anchorFor(state);
   const screen = screenBefore(state);
-  setStatus(state, `${source ? 'Leaving Reader View' : 'Opening Reader View'}…`);
-
-  const went = await navigate(page, target);
-  if (!went.ok) {
-    setStatus(state, `Could not ${source ? 'leave' : 'open'} Reader View: ${went.fault}.`);
-    return;
-  }
-  if (!source) await waitForReaderView(page);
-
+  paintRow(state, refreshReader ? 'Refreshing Reader view…' : 'Opening Reader view…');
   try {
-    await refresh(state, page, { anchor });
-    repaintList(state, page, screen);
-    setStatus(state, source ? 'Reader view closed.' : 'Reader view.');
+    const url = page.url();
+    const title = await readTitle(page);
+    const html = await page.evaluate(serializeLiveHtml);
+    const returned = await runHtmlPipe(state.readerCommand, html, { url, title });
+    const blocks = await filteredBlocks(page, returned, url);
+    if (!blocks.length) throw new Error('Reader command returned HTML with no readable content');
+    if (!active) {
+      if (!state.readerPlaces) state.readerPlaces = new WeakMap();
+      state.readerPlaces.set(page, { cursor: state.cursor, col: state.col, scroll: state.scroll });
+    }
+    state.core.installReaderView(page, blocks);
+    state.title = title;
+    state.cursor = 0;
+    state.col = 0;
+    state.scroll = 0;
+    relayout(state);
+    placeFreshDocumentCursor(state);
+    if (refreshReader) repaintList(state, page, screen);
+    else render(state, page, { force: true });
+    setStatus(state, 'Reader view.');
   } catch (err) {
-    setStatus(state, `Could not ${source ? 'leave' : 'open'} Reader View: `
-      + `${String(err.message || err).split('\n')[0]}`);
+    setStatus(state, `Could not open Reader view: ${String(err.message || err).split('\n')[0]}.`);
   }
 }
 
@@ -1871,6 +1857,11 @@ function drainPendingAnnouncements(state, now = Date.now()) {
 // gone, so activating one fails with an evaluation error against a stale
 // handle. Rebuild when the main frame lands somewhere new.
 async function onExternalNavigation(state, page) {
+  // Any real navigation ends the synthetic view for that tab, including one
+  // that happened while the tab was in the background.
+  const leftReader = page.url() !== state.core.renderedUrl
+    && state.core.clearReaderView(page);
+  if (leftReader && state.readerPlaces) state.readerPlaces.delete(page);
   // Every tab reports its own navigations, and only the one being read
   // should rebuild anything.
   if (page !== state.core.page) return;
@@ -1883,7 +1874,7 @@ async function onExternalNavigation(state, page) {
   // cursor would throw the reader to the top of a page they never left.
   // Activation moves them to the target itself; a hash changed by script
   // leaves them where they are, and the observer catches any real change.
-  if (sameDocumentFragment(state.core.renderedUrl, url)) {
+  if (!leftReader && sameDocumentFragment(state.core.renderedUrl, url)) {
     state.core.renderedUrl = url;
     return;
   }
@@ -2888,6 +2879,9 @@ async function handleBrowseKey(chunk, state, page, actionOverride = null) {
   }
 
   if (action === 'refresh') {
+    if (state.core.readerView && state.core.readerView(page)) {
+      return toggleReaderMode(state, page, { refreshReader: true });
+    }
     const previous = state.core.blocks.map((b) => b.text);
     const anchor = anchorFor(state);
     const screen = screenBefore(state);
@@ -6086,6 +6080,7 @@ const USAGE = [
   '  --short-links                 shorten same-site links to their path',
   '  --close-initial-tab-on-exit   close the tab this session opened on exit',
   '  --search <url>                search template with %s (TAWB_SEARCH)',
+  '  --reader-command <command>    HTML filter for Reader view (TAWB_READER_COMMAND)',
   '',
   'Lynx front end:',
   '  --lynx-executable <path>      the Lynx to read key bindings from (TAWB_LYNX)',
@@ -6344,6 +6339,8 @@ async function main() {
     // at its beginning rather than following a transient first item downward.
     inputSeen: false,
     historyPlaces: new WeakMap(),
+    readerPlaces: new WeakMap(),
+    readerCommand: ARGS.readerCommand,
   };
   relayout(state);
 

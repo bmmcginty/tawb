@@ -784,10 +784,7 @@ const ROLE_BY_KIND = {
   text: 'text',
 };
 
-async function snapshotRenderBlocks(target, { layout = false, visual = false } = {}) {
-  const frame = typeof target.mainFrame === 'function' ? target.mainFrame() : target;
-  const entries = await target.evaluate(extractVisible, { layout, visual });
-
+function renderEntriesToBlocks(entries, frame, { synthetic = false } = {}) {
   return entries.map((entry) => ({
     kind: 'control',
     text: renderEntry(entry),
@@ -808,9 +805,16 @@ async function snapshotRenderBlocks(target, { layout = false, visual = false } =
       renderIndex: entry.index,
       frameIndex: entry.frameIndex,
       frame,
+      synthetic,
     },
     spans: [],
   })).filter((b) => b.text);
+}
+
+async function snapshotRenderBlocks(target, { layout = false, visual = false } = {}) {
+  const frame = typeof target.mainFrame === 'function' ? target.mainFrame() : target;
+  const entries = await target.evaluate(extractVisible, { layout, visual });
+  return renderEntriesToBlocks(entries, frame);
 }
 
 // Render-mode items are located through their own page-side node array.
@@ -822,4 +826,6 @@ async function renderElementHandle(page, item) {
   );
 }
 
-module.exports = { snapshotRenderBlocks, renderElementHandle, extractVisible };
+module.exports = {
+  snapshotRenderBlocks, renderEntriesToBlocks, renderElementHandle, extractVisible,
+};

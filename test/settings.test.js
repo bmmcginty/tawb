@@ -119,6 +119,11 @@ function defineOptionTests(implementation) {
       false,
     );
 
+    assert.equal(parseArgs([], {}).readerCommand, null);
+    assert.equal(parseArgs([], { TAWB_READER_COMMAND: 'rdrview -H' }).readerCommand, 'rdrview -H');
+    assert.equal(parseArgs(['--reader-command', 'clean -u {url}'], {}).readerCommand,
+      'clean -u {url}');
+
     const edbArgs = parseEdbArgs([
       ...configured, '--browser', 'chromium', '--no-keep-browser', '--log', '--log-dir=/host/logs',
     ], {});

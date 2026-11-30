@@ -43,6 +43,7 @@ module Tawb
       "unicode"                   => Kind::String,
       "alt-screen"                => Kind::Boolean,
       "close-initial-tab-on-exit" => Kind::Boolean,
+      "reader-command"            => Kind::String,
     }
 
     def self.front_end_name(value : String?) : String
@@ -106,6 +107,7 @@ module Tawb
         "unicodeMode"           => json(unicode_mode(string(values, "unicode"))),
         "altScreen"             => json(boolean(values, "alt-screen", true)),
         "closeInitialTabOnExit" => json(boolean(values, "close-initial-tab-on-exit", false)),
+        "readerCommand"         => json(string(values, "reader-command") || env["TAWB_READER_COMMAND"]?),
         "help"                  => json(boolean(values, "help", false)),
         "version"               => json(boolean(values, "version", false)),
         "update"                => json(boolean(values, "update", false)),

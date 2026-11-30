@@ -70,7 +70,7 @@ module Tawb
     # The views of a page, cycled by backslash. AX and INSPECT share the
     # driver's accessibility extraction; PAGE and SOURCE are DOM-derived.
     ALL_SOURCES   = ["ax", "render", "inspect", "source"]
-    SOURCE_LABELS = {"ax" => "AX", "render" => "PAGE", "inspect" => "INSPECT", "source" => "SOURCE"}
+    SOURCE_LABELS = {"ax" => "AX", "render" => "PAGE", "inspect" => "INSPECT", "source" => "SOURCE", "reader" => "READER"}
     # SOURCE keeps its own page-side node array and is activated through it,
     # rather than by matching role and name. INSPECT carries AX's own references.
     DOM_SOURCES = %w[source]
@@ -394,7 +394,6 @@ module Tawb
     # The buffer
     # -----------------------------------------------------------------------
 
-    property source : String
     property blocks : Array(Block)
     # Bumped whenever the block list is replaced wholesale. A front end that
     # holds its own copy — which every front end does, and a front end
@@ -423,6 +422,7 @@ module Tawb
                    logger : Log? = nil,
                    display : Hash(String, String)? = nil)
       @source = source
+      @reader_views = {} of String => NamedTuple(url: String, blocks: Array(Block))
       @driver = driver
       @page = page
       @browser_port = browser_port
@@ -456,6 +456,44 @@ module Tawb
       # points at. See relocate_popup().
       @popup = nil
       @exhausted = nil
+    end
+
+    # The configured page view remains global, while a filtered reader overlay
+    # belongs to one tab and survives switching away from it.
+    def source : String
+      reader_view? ? "reader" : @source
+    end
+
+    def source=(value : String) : Nil
+      @source = value unless value == "reader"
+    end
+
+    def reader_view?(page : Engine::Page? = @page) : Bool
+      target = page || return false
+      view = @reader_views[target.tab_id]? || return false
+      return false if view[:url] != target.url
+      true
+    end
+
+    def install_reader_view(entries : Array(JSON::Any), page : Engine::Page? = @page) : Nil
+      target = page || raise IO::Error.new("this core has no page")
+      blocks = entries.map do |entry|
+        object = entry.as_h
+        Block.new(object["text"]?.try(&.as_s?) || "", object["item"]? || JSON::Any.new(nil),
+          object["kind"]?, object["startsBlock"]?, object["isParagraph"]?, object["spans"]?)
+      end
+      @reader_views[target.tab_id] = {url: target.url, blocks: blocks}
+      @blocks = blocks
+      @generation += 1
+      @rendered_url = target.url
+      @snapshot_cost_ms = 0_i64
+      @changes.clear
+      @change_index = -1
+    end
+
+    def clear_reader_view(page : Engine::Page? = @page) : Bool
+      target = page || return false
+      !!@reader_views.delete(target.tab_id)
     end
 
     # Which browser engine this core drives, for the few messages that have
@@ -549,6 +587,16 @@ module Tawb
     # nesting by the frame walk.
     def rescan(page : Engine::Page? = @page) : Array(Block)
       target = page || raise IO::Error.new("this core has no page")
+      if reader_view?(target)
+        view = @reader_views[target.tab_id]
+        @blocks = view[:blocks]
+        @generation += 1
+        @rendered_url = view[:url]
+        @snapshot_cost_ms = 0_i64
+        return @blocks
+      end
+      # A background tab may have navigated before its event was observed.
+      @reader_views.delete(target.tab_id)
       unless EXTRACTABLE_SOURCES.includes?(@source)
         raise IO::Error.new("native interactive extraction for #{@source} is not ported")
       end
@@ -1059,6 +1107,7 @@ module Tawb
     def handle_for(item : JSON::Any, page : Engine::Page? = @page) : Engine::Handle
       acting = page || raise IO::Error.new("this core has no page")
       object = item.as_h
+      raise IO::Error.new("filtered HTML has no live page element") if object["synthetic"]?.try(&.as_bool?)
       scope = item_scope(object["frame"]?, acting)
       index_name, symbol = if DOM_SOURCES.includes?(@source)
                              {"domIndex", "tweb.dom"}
@@ -1083,6 +1132,17 @@ module Tawb
     def activate(item : JSON::Any, page : Engine::Page? = @page) : JSON::Any
       acting = page || raise IO::Error.new("this core has no page")
       object = item.as_h
+      if object["synthetic"]?.try(&.as_bool?)
+        clear_reader_view(acting)
+        href = object["href"]?.try(&.as_s?)
+        unless object["role"]?.try(&.as_s?) == "link" && href && !href.empty?
+          return JSON::Any.new({"how" => JSON::Any.new("reader"),
+                                "status" => JSON::Any.new("Left Reader view; this item has no page action.")})
+        end
+        acting.goto(href, "domcontentloaded")
+        return JSON::Any.new({"how" => JSON::Any.new("reader-link"),
+                              "status" => JSON::Any.new("Opened: #{object["name"]?.try(&.as_s?) || href}")})
+      end
       if object["nativeControl"]?
         pressed = native_control(item, acting, "tweb.nativeControl")
         return JSON::Any.new({
@@ -1193,6 +1253,7 @@ module Tawb
     # script — in which case the URL never changes and there is nothing else
     # to go on (src/core.js Core.prototype.fragmentOf).
     def fragment_of(item : JSON::Any, page : Engine::Page? = @page) : String?
+      return nil if item.as_h["synthetic"]?.try(&.as_bool?)
       if DOM_SOURCES.includes?(@source)
         href = item.as_h["attrs"]?.try(&.as_h?).try(&.["href"]?).try(&.as_s?)
         return fragment_hash(href)
@@ -1229,7 +1290,8 @@ module Tawb
     # and the front end owes a rebuild with the cursor reset.
     def external_navigation(url : String) : Symbol
       return :same if url == @rendered_url
-      if Core.same_document_fragment(@rendered_url, url)
+      left_reader = clear_reader_view
+      if !left_reader && Core.same_document_fragment(@rendered_url, url)
         @rendered_url = url
         return :fragment
       end
@@ -1721,6 +1783,7 @@ module Tawb
     # Armed against the element Enter is about to activate.
     def watch_activation_focus(item : JSON::Any,
                                page : Engine::Page? = @page) : Focus::Tracker?
+      return nil if item.as_h["synthetic"]?.try(&.as_bool?)
       acting = page || return nil
       scope = item_scope(item.as_h["frame"]?, acting)
       handle = handle_for(item, acting)

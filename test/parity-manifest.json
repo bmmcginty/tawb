@@ -956,6 +956,58 @@
       "differences": []
     },
     {
+      "id": "asset.extract-filtered-html",
+      "kind": "asset",
+      "javascript": [],
+      "crystal": [
+        "crystal/assets/extract_filtered_html.js"
+      ],
+      "surfaces": [],
+      "engines": [
+        "chromium",
+        "firefox"
+      ],
+      "views": [
+        "reader"
+      ],
+      "fixtures": [],
+      "levels": [
+        "asset-contract"
+      ],
+      "tests": [
+        "test/crystal_assets.test.js",
+        "test/asset_invocations.test.js"
+      ],
+      "status": "scripted-only",
+      "differences": []
+    },
+    {
+      "id": "asset.serialize-live-html",
+      "kind": "asset",
+      "javascript": [],
+      "crystal": [
+        "crystal/assets/serialize_live_html.js"
+      ],
+      "surfaces": [],
+      "engines": [
+        "chromium",
+        "firefox"
+      ],
+      "views": [
+        "reader"
+      ],
+      "fixtures": [],
+      "levels": [
+        "asset-contract"
+      ],
+      "tests": [
+        "test/crystal_assets.test.js",
+        "test/asset_invocations.test.js"
+      ],
+      "status": "scripted-only",
+      "differences": []
+    },
+    {
       "id": "module.a11y-bus",
       "kind": "module",
       "javascript": [
@@ -2750,6 +2802,36 @@
       "differences": []
     },
     {
+      "id": "module.html-pipe",
+      "kind": "module",
+      "javascript": [
+        "src/html_pipe.js"
+      ],
+      "crystal": [
+        "crystal/src/tawb/html_pipe.cr"
+      ],
+      "surfaces": [],
+      "engines": [
+        "chromium",
+        "firefox"
+      ],
+      "views": [
+        "reader"
+      ],
+      "fixtures": [],
+      "levels": [
+        "operation",
+        "asset-contract"
+      ],
+      "tests": [
+        "test/html_pipe.test.js",
+        "test/html_pipe_crystal.test.js",
+        "test/crystal_assets.test.js"
+      ],
+      "status": "scripted-only",
+      "differences": []
+    },
+    {
       "id": "operation.a11y",
       "kind": "operation",
       "javascript": [],
@@ -4216,6 +4298,35 @@
       ],
       "tests": [
         "test/crystal_impl.js"
+      ],
+      "status": "scripted-only",
+      "differences": []
+    },
+    {
+      "id": "operation.html-pipe",
+      "kind": "operation",
+      "javascript": [],
+      "crystal": [
+        "crystal/src/tawb/conformance.cr"
+      ],
+      "operations": [
+        "html_pipe.command",
+        "html_pipe.run"
+      ],
+      "surfaces": [],
+      "engines": [
+        "chromium",
+        "firefox"
+      ],
+      "views": [
+        "reader"
+      ],
+      "fixtures": [],
+      "levels": [
+        "operation"
+      ],
+      "tests": [
+        "test/html_pipe_crystal.test.js"
       ],
       "status": "scripted-only",
       "differences": []
