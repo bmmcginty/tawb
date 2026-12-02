@@ -80,6 +80,9 @@ const STARTUP_TIMEOUT_MS = 45000;
 // three different, shorter limits at different points in startup and recovery.
 const MARIONETTE_TIMEOUT_MS = 60000;
 const STARTUP_NOTICE_MS = 10000;
+const SYSTEM_ACCESS_ENV = Object.freeze({
+  MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1',
+});
 
 function sayStartup(onStartup, message) {
   try { onStartup(message); } catch { /* display trouble must not stop the browser */ }
@@ -1202,9 +1205,6 @@ async function launchFirefox({
     '-profile', profileDir,
     `--remote-debugging-port=${port}`,
     '--marionette',
-    // Required for the chrome-context clear below, and the reason Marionette
-    // is shut down the moment it is done.
-    '--remote-allow-system-access',
     'about:blank',
   ];
 
@@ -1214,6 +1214,10 @@ async function launchFirefox({
   // The two bus addresses are deliberately not among them — flatpak proxies
   // both and sets the sandbox's own addresses itself. See flatpak.js.
   const browserEnv = {
+    // Required for the chrome-context clear below. Firefox 159 removed the
+    // command-line spelling; the environment spelling also works in every
+    // earlier release that requires this permission.
+    ...SYSTEM_ACCESS_ENV,
     GNOME_ACCESSIBILITY: a11y.env.GNOME_ACCESSIBILITY,
     // GTK only asks the portal when it is told to. On a bus this program
     // made, the portal is this program, so the ask is the point.
@@ -1335,7 +1339,8 @@ async function launchFirefox({
 module.exports = {
   launchFirefox, requireReachableProfile, requireCompatibleProfile, profileLastVersion,
   installedFirefoxVersion, clearAutomationFlag, releaseStrandedSession, findFirefox,
-  defaultProfileDir, writeProfilePrefs, MEDIA_PREFS, PASSWORD_PREFS, ACTIVE_KEYS, CLEAR_SCRIPT,
+  defaultProfileDir, writeProfilePrefs, MEDIA_PREFS, PASSWORD_PREFS, SYSTEM_ACCESS_ENV,
+  ACTIVE_KEYS, CLEAR_SCRIPT,
   PIERCE_PARENT_SCRIPT, PIERCE_CHILD_SCRIPT,
   libraryParentScript, FIREFOX_ROOT_LABELS, MARIONETTE_TIMEOUT_MS,
   firefoxRuntimeInfo,

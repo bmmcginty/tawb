@@ -49,6 +49,7 @@ Promise.all([
   if (process.env.FAKE_FIREFOX_LOG) {
     fs.writeFileSync(process.env.FAKE_FIREFOX_LOG, JSON.stringify({
       args, remotePort, marionettePort, profile,
+      systemAccess: process.env.MOZ_REMOTE_ALLOW_SYSTEM_ACCESS || null,
     }));
   }
 });

@@ -192,7 +192,6 @@ module Tawb
         "-profile", profile_dir,
         "--remote-debugging-port=#{port}",
         "--marionette",
-        "--remote-allow-system-access",
         "about:blank",
       ]
       command = found[:executable]
@@ -210,9 +209,13 @@ module Tawb
       # terminal closing both spare a browser somebody may be reading, and so
       # close can take the browser's whole group down with the wrapper that
       # started it. See Detach.
+      # The chrome-context clear needs system access. Firefox 159 removed the
+      # command-line spelling; this environment spelling also works in every
+      # earlier release that requires the permission.
+      browser_env = a11y.env.merge({"MOZ_REMOTE_ALLOW_SYSTEM_ACCESS" => "1"})
       # GTK only asks the portal when it is told to. On a bus this program
       # made, the portal is this program, so the ask is the point.
-      browser_env = a11y.portal? ? a11y.env.merge({"GTK_USE_PORTAL" => "1"}) : a11y.env
+      browser_env["GTK_USE_PORTAL"] = "1" if a11y.portal?
       spawned = Detach.spawn(command, arguments, path, env: browser_env)
       process = spawned.process
       grouped = spawned.grouped

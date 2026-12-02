@@ -52,9 +52,9 @@ test('Crystal: Firefox launcher starts a headed browser and records its privileg
       '-profile', profile,
       `--remote-debugging-port=${result.port}`,
       '--marionette',
-      '--remote-allow-system-access',
       'about:blank',
     ]);
+    assert.equal(launched.systemAccess, '1');
     assert.match(fs.readFileSync(path.join(profile, 'user.js'), 'utf8'),
       new RegExp(`user_pref\\("marionette\\.port", ${result.marionettePort}\\);`));
     assert.equal(fs.existsSync(path.join(profile, 'tawb-endpoint.json')), false);

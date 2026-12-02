@@ -348,11 +348,18 @@ test('the command for a Flatpak browser is flatpak run, under Xvfb or not', () =
   try {
     process.env.DISPLAY = ':0';
     const direct = firefox.buildCommand(found, ['about:blank'], {
-      env: { GNOME_ACCESSIBILITY: '1' },
+      env: {
+        ...firefox.SYSTEM_ACCESS_ENV,
+        GNOME_ACCESSIBILITY: '1',
+      },
     });
     assert.match(direct.command, /flatpak$/);
     assert.deepEqual(direct.args, [
-      'run', '--env=GNOME_ACCESSIBILITY=1', 'org.mozilla.firefox', 'about:blank',
+      'run',
+      '--env=MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1',
+      '--env=GNOME_ACCESSIBILITY=1',
+      'org.mozilla.firefox',
+      'about:blank',
     ]);
 
     // A browser installed the ordinary way is still run as itself.
